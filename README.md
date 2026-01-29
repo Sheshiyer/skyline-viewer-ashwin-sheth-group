@@ -12,12 +12,14 @@
 Skyline Panorama Viewer is a Next.js application that showcases 360° panoramic views across multiple building floors and times of day. It uses the Pannellum engine (self‑hosted with CDN fallbacks) to render equirectangular images and provides an accessible, responsive UI for floor and time selection, zoom controls, fullscreen, and optional autorotation that respects users’ reduced‑motion preferences.
 
 Key components live in `components/panoramic/` and include:
+
 - `PanoramaShell` — orchestrates viewer state, autorotation, and UI controls.
 - `PanoramaViewer` — initializes Pannellum, builds scenes from config, and switches views.
 - `FloorSidebar`, `TimeSelector`, `MobileMenu` — interactive UI for floor/time selection across viewports.
 - `ControlPanel` — reset, zoom in/out, toggle fullscreen, and toggle autorotation.
 
 ## Features
+
 - 360° panorama rendering via Pannellum with self-hosted and CDN fallbacks.
 - Floor and time‑of‑day switching with dynamic scene creation if not preloaded.
 - Intelligent asset resolution with `.jpg/.jpeg` ↔ `.png` fallback.
@@ -27,6 +29,7 @@ Key components live in `components/panoramic/` and include:
 ## Installation
 
 Prerequisites:
+
 - `Node.js` ≥ 18.18 (Node 20 LTS recommended)
 - `npm` (or `pnpm`/`yarn`/`bun` per your preference)
 
@@ -51,6 +54,7 @@ npm run lint
 ```
 
 ## Dependencies
+
 - `next@16.0.1`, `react@19.2.0`, `react-dom@19.2.0`
 - Styling: `tailwindcss@^4`, `clsx`, `tailwind-merge`
 - Icons: `lucide-react`
@@ -99,11 +103,13 @@ export const branding = {
 ```
 
 Assets:
+
 - Panoramas are stored under `public/assets/panoramas/{morning|afternoon|evening|night}/floor-XX.(jpg|png)`.
 - Pannellum CSS/JS are self‑hosted in `public/vendor/pannellum/` and linked in `app/layout.tsx`.
 - If local assets fail to load, the app falls back to popular CDNs automatically.
 
 Next.js config:
+
 - `next.config.ts` currently uses default options.
 - TypeScript paths: `@/*` → project root (see `tsconfig.json`).
 
@@ -151,16 +157,16 @@ export default function CustomPage() {
 ## Internal API
 
 - `PanoramaViewer` props:
+
   - `floors: FloorConfig[]` — list of floors and time‑based views.
   - `activeFloor: number` — current floor id.
   - `activeTime: TimeKey` — one of `sunrise | noon | sunset | night`.
   - `onReady?: (instance?: any) => void` — receives the Pannellum viewer instance.
-
 - `PanoramaShell` — binds UI (`FloorSidebar`, `TimeSelector`, `MobileMenu`, `ControlPanel`) to the viewer. Handles autorotation scheduling and reduced‑motion.
-
 - `loadPannellum(): Promise<Window["pannellum"]>` — loads Pannellum from self‑hosted assets or CDNs. Adds CSS to the document if missing.
 
 Common Pannellum instance methods used:
+
 - `viewer.loadScene(id, pitch?, yaw?, hfov?)`
 - `viewer.addScene(id, config)`
 - `viewer.getYaw()`, `viewer.getPitch()`, `viewer.getHfov()`

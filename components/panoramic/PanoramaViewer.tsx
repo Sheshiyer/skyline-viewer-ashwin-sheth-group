@@ -17,10 +17,49 @@ export function PanoramaViewer({ floors, activeFloor, activeTime, onReady }: Pro
   const lastSceneRef = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const buildSceneConfig = (view: { image: string; hfov?: number; defaultYaw?: number; defaultPitch?: number }) => {
+  // Preload and resolve an Image element with crossOrigin + extension/local fallbacks
+  const preloadImage = (url: string) =>
+    new Promise<HTMLImageElement | null>((resolve) => {
+      const img = new Image();
+      if (/^https?:\/\//i.test(url)) {
+        img.crossOrigin = "anonymous";
+      }
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+
+  const resolvePanoramaImage = async (view: { image: string; fallbackLocal?: string }): Promise<HTMLImageElement> => {
+    const url = view.image;
+    const primary = await preloadImage(url);
+    if (primary) return primary;
+    const altUrl = url.endsWith(".jpg") || url.endsWith(".jpeg")
+      ? url.replace(/\.jpe?g$/i, ".png")
+      : url.endsWith(".png")
+      ? url.replace(/\.png$/i, ".jpg")
+      : url;
+    const alt = altUrl !== url ? await preloadImage(altUrl) : null;
+    if (alt) return alt;
+    if (view.fallbackLocal) {
+      const local = await preloadImage(view.fallbackLocal);
+      if (local) return local;
+    }
+    const img = new Image();
+    if (/^https?:\/\//i.test(url)) {
+      img.crossOrigin = "anonymous";
+    }
+    img.src = url;
+    console.warn("Panorama asset missing or failed to preload:", url);
+    return img;
+  };
+
+  const buildSceneConfig = (imageEl: HTMLImageElement, view: { hfov?: number; defaultYaw?: number; defaultPitch?: number }) => {
     return {
       type: "equirectangular",
-      panorama: view.image,
+      // Provide a preloaded Image element and enable dynamic mode to avoid XHR + FileReader
+      panorama: imageEl,
+      dynamic: true,
+      dynamicUpdate: false,
       hfov: view.hfov ?? 90,
       yaw: view.defaultYaw ?? 0,
       pitch: view.defaultPitch ?? 0,
@@ -38,29 +77,7 @@ export function PanoramaViewer({ floors, activeFloor, activeTime, onReady }: Pro
         const pannellum = await loadPannellum();
         if (!mounted || !containerRef.current) return;
 
-      // Preload and resolve panorama URL with .jpg/.png fallback
-      const preload = (url: string) =>
-        new Promise<boolean>((resolve) => {
-          const img = new Image();
-          img.onload = () => resolve(true);
-          img.onerror = () => resolve(false);
-          img.src = url;
-        });
-
-      const resolvePanoramaUrl = async (url: string): Promise<string> => {
-        // try given URL first
-        if (await preload(url)) return url;
-        // try swapping between jpg/jpeg and png
-        const alt = url.endsWith(".jpg") || url.endsWith(".jpeg")
-          ? url.replace(/\.jpe?g$/i, ".png")
-          : url.endsWith(".png")
-          ? url.replace(/\.png$/i, ".jpg")
-          : url;
-        if (alt !== url && (await preload(alt))) return alt;
-        // fallback to original even if not found; viewer will surface error
-        console.warn("Panorama asset missing:", url);
-        return url;
-      };
+      
 
       // build scenes from config
       const scenes: Record<string, any> = {};
@@ -68,9 +85,9 @@ export function PanoramaViewer({ floors, activeFloor, activeTime, onReady }: Pro
         for (const time of Object.keys(floor.views) as TimeKey[]) {
           const view = floor.views[time];
           const id = `floor-${floor.id}-${time}`;
-          const resolvedUrl = await resolvePanoramaUrl(view.image);
-          scenes[id] = buildSceneConfig({ ...view, image: resolvedUrl });
-        }
+          const imageEl = await resolvePanoramaImage(view);
+          scenes[id] = buildSceneConfig(imageEl, { hfov: view.hfov, defaultYaw: view.defaultYaw, defaultPitch: view.defaultPitch });
+      }
       }
 
       const firstId = `floor-${activeFloor}-${activeTime}`;
@@ -120,13 +137,31 @@ export function PanoramaViewer({ floors, activeFloor, activeTime, onReady }: Pro
         console.error("Scene config missing for", targetId);
         return;
       }
-      const sceneConfig = buildSceneConfig(viewCfg);
-      try {
-        v.addScene?.(targetId, sceneConfig);
-        console.debug("Added missing scene", { targetId, sceneConfig });
-      } catch (e) {
-        console.error("Failed adding scene", e);
-      }
+      // Build a dynamic scene on demand using the same preload/resolve logic
+      let sceneConfig: any;
+      resolvePanoramaImage(viewCfg)
+        .then((img) => {
+          sceneConfig = buildSceneConfig(img, { hfov: viewCfg.hfov, defaultYaw: viewCfg.defaultYaw, defaultPitch: viewCfg.defaultPitch });
+          try {
+            v.addScene?.(targetId, sceneConfig);
+            console.debug("Added missing scene", { targetId, sceneConfig });
+            // After adding, load the scene with preserved view values
+            try {
+              v.loadScene(targetId, pitch, yaw, hfov);
+            } catch (e) {
+              console.error("loadScene error post-add, retrying default", e);
+              v.loadScene(targetId);
+            }
+            lastSceneRef.current = targetId;
+          } catch (e) {
+            console.error("Failed adding scene", e);
+          }
+        })
+        .catch((e) => {
+          console.error("Failed to resolve panorama image for scene", targetId, e);
+        });
+      // Defer further processing until the scene is added and loaded
+      return;
     }
 
     console.debug("Switching scene", { targetId, yaw, pitch, hfov });
