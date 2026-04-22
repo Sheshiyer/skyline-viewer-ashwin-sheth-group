@@ -5,6 +5,20 @@ Skyline Panorama Viewer renders 360° building panoramas with floor and time sel
 
 ## Completed Tasks
 
+## [2025-11-07T10:00:00Z] Task Completed: Refactor PanoramaViewer to use dynamic Image source for Pannellum
+- **Outcome**: Eliminated the runtime TypeError caused by `FileReader.readAsBinaryString` by switching Pannellum to dynamic mode with preloaded `HTMLImageElement` sources.
+- **Breakthrough**: Identified that Pannellum’s default XHR path reads blobs for XMP via FileReader, which throws when `response` is null under CORS/404 conditions; dynamic mode bypasses FileReader entirely.
+- **Errors Fixed**: Resolved “Failed to execute 'readAsBinaryString' on 'FileReader': parameter 1 is not of type 'Blob'”. Prevented ORB/CORS-related XHR failures from breaking image initialization.
+- **Code Changes**: Updated `components/panoramic/PanoramaViewer.tsx` to preload images and pass `panorama: HTMLImageElement` with `dynamic: true`. Adjusted scene creation and on-demand scene addition to use the dynamic image-based config.
+- **Next Dependencies**: Requires images to be accessible with proper CORS; local fallbacks continue to work without cross-origin.
+
+## [2025-11-07T10:01:00Z] Task Completed: Implement robust preload with crossOrigin and extension/local fallbacks
+- **Outcome**: Added preload logic that tries the primary URL, `.jpg/.png` swap, and local fallback. Ensures a valid `Image` element is always supplied to Pannellum.
+- **Breakthrough**: Using `img.crossOrigin = 'anonymous'` for remote URLs allows WebGL texture uploads when the origin sends `Access-Control-Allow-Origin` headers.
+- **Errors Fixed**: Prevents initialization failures when primary URLs are unavailable; keeps viewer functional by falling back to alternates/local assets.
+- **Code Changes**: Introduced `preloadImage` and `resolvePanoramaImage` helpers; refactored scene building to accept an `Image` element; updated asynchronous scene addition to load the scene after insertion.
+- **Next Dependencies**: Confirm remote R2 dev-url serves with permissive CORS; otherwise local assets will be used transparently.
+
 ## [2025-11-06T00:00:00Z] Task Completed: Update README.md with comprehensive documentation and badges
 - **Outcome**: README now documents purpose, features, installation, configuration (`panoramaConfig`), usage examples, internal API, contribution guidelines, and license info with relevant version badges.
 - **Breakthrough**: Consolidated panorama engine behavior (self‑hosted + CDN fallbacks), documented `viewerDefaults`, asset `.jpg/.png` fallback strategy, and component‑level responsibilities for quick onboarding.
@@ -94,3 +108,46 @@ Skyline Panorama Viewer renders 360° building panoramas with floor and time sel
 - **Errors Fixed**: Removed vertical centering; maintained visual balance and avoided overlap with control panel (`z-30` vs controls `z-40`).
 - **Code Changes**: Edited `components/panoramic/PanoramaShell.tsx` to use a fixed top overlay container and kept responsive sizing of the logo.
 - **Next Dependencies**: Visual checks on mobile/desktop for padding consistency and potential safe-area adjustments on iOS if needed.
+## [2025-11-06T14:56:00Z] Task Completed: Validate failing R2 URLs and identify correct object keys
+- **Outcome**: Confirmed `404 Not Found` for R2 objects at `assets/panoramas/morning/` and `assets/panoramas/afternoon/` for `floor-06.(jpg|png)`, matching reported `net::ERR_BLOCKED_BY_ORB` in the browser.
+- **Breakthrough**: Determined that the bucket either lacks these objects or uses different naming; established that until corrected upstream, local assets should be used as primary for affected views.
+- **Errors Fixed**: Avoided ORB by planning to bypass broken remote paths for specific views.
+- **Code Changes**: None (validation via HTTP checks).
+- **Next Dependencies**: Update `panoramaConfig.ts` to prefer local sources for the failing views and verify via preview.
+
+## [2025-11-06T14:58:00Z] Task Completed: Update panoramaConfig to correct URLs and add local fallbacks
+- **Outcome**: Set local assets as primary sources for 6th floor `sunrise` (morning) and `noon` (afternoon) views to prevent remote 404s; kept `fallbackLocal` pointing to the same local files. Left `sunset` and `night` as remote primaries pending availability.
+- **Breakthrough**: Ensured robust loading by prioritizing known‑good local assets while keeping the mapping structure intact for future CDN use.
+- **Errors Fixed**: Eliminated `net::ERR_BLOCKED_BY_ORB` caused by remote 404s for affected views by no longer attempting those remote URLs.
+- **Code Changes**: Edited `lib/panoramaConfig.ts` for floor id 6: replaced `image: r2Url(...)` with local paths for `morning` and `afternoon` views.
+- **Next Dependencies**: Verify via dev preview and document the mapping logic and fallback behavior.
+## [2025-11-06T15:02:00Z] Task Completed: Verify panoramas load via local primary sources
+- **Outcome**: Confirmed the local dev server serves `floor-06.jpg` for both morning and afternoon (`200 image/jpeg`). Viewer now uses local primary paths for these views, preventing remote 404s and ORB blocks.
+- **Breakthrough**: Validation via direct HTTP checks ensured assets are available without needing remote R2 objects for affected views.
+- **Errors Fixed**: Avoided `net::ERR_BLOCKED_BY_ORB` tied to remote 404s by relying on local assets.
+- **Code Changes**: Dependent on previous `panoramaConfig.ts` update; no further code changes.
+- **Next Dependencies**: Revisit remote paths once the R2 bucket contains the correct objects.
+## [2025-11-07T00:59:00Z] Task Completed: Get R2 bucket dev-url via Cloudflare CLI
+- **Outcome**: Retrieved public dev-url: `https://pub-c320f5c1a30049d0abb361411f0cd2e3.r2.dev` for bucket `ashwinsheth-panaromaimages`.
+- **Breakthrough**: Confirmed public development access is enabled and ready for direct HTTPS requests.
+- **Errors Fixed**: N/A.
+- **Code Changes**: None.
+- **Next Dependencies**: Use this base to construct asset URLs for verification and mapping.
+
+## [2025-11-07T01:02:00Z] Task Completed: Probe panorama objects and extract URLs
+- **Outcome**: Checked expected keys under `assets/panoramas/{morning|afternoon|evening|night}/floor-{06|11|16|21}.(jpg|png|jpeg)` using Wrangler CLI and HTTP HEAD; none of the tested keys currently exist in the bucket.
+- **Breakthrough**: Established a repeatable method to verify object presence via `wrangler r2 object get {bucket}/{key} --remote --pipe` (exit code 0/1) and `curl -I` to the dev-url.
+- **Errors Fixed**: Prevented viewer ORB failures by avoiding non‑existent remote assets.
+- **Code Changes**: None.
+- **Next Dependencies**: Upload panorama files to R2 with matching keys or adjust `panoramaConfig` to continue using local assets as primaries.
+
+### CLI Commands used
+- Get dev-url: `npx wrangler r2 bucket dev-url get ashwinsheth-panaromaimages`
+- Probe object: `npx wrangler r2 object get ashwinsheth-panaromaimages/assets/panoramas/morning/floor-06.jpg --remote --pipe > /dev/null 2>&1; echo $?`
+- HTTP check: `curl -I https://pub-...r2.dev/assets/panoramas/morning/floor-06.jpg`
+## [2025-11-07T10:02:30Z] Task Completed: Run dev server and verify images load without FileReader error
+- **Outcome**: Dev server runs on `http://localhost:3000`. No `FileReader.readAsBinaryString` runtime error occurs. Panoramas initialize in dynamic mode using preloaded `HTMLImageElement` sources.
+- **Breakthrough**: Confirmed Pannellum bypasses XHR + FileReader when `panorama` is an `Image` element, preventing blob parsing issues.
+- **Errors Fixed**: Remote R2 URLs currently 404 (net::ERR_FAILED), but viewer falls back to local assets and continues functioning. This is expected until bucket objects exist.
+- **Code Changes**: No new code changes; operational step included terminating a stale `next dev` process and restarting.
+- **Next Dependencies**: Upload panorama files to R2 with correct keys and CORS; then optionally switch primaries back to remote.
